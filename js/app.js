@@ -7,7 +7,7 @@ import { METRIKEN } from "./metriken.js";
 import { alsDatum, ausschnitt, hatWerte } from "./rechnen.js";
 import { datum, zahl } from "./zahlen.js";
 
-const FARBEN = ["--f1", "--f2", "--f3", "--f4"];
+const FARBEN = ["--f1", "--f2", "--f3", "--f4", "--f5", "--f6"], HOECHSTENS = FARBEN.length;
 const $ = id => document.getElementById(id), inhalt = $("inhalt");
 let db = null, datei = null, rollen = 0, zuletzt = null;
 
@@ -15,7 +15,7 @@ let db = null, datei = null, rollen = 0, zuletzt = null;
 
 const MERKER = "wetterarchiv-wahl";
 /** plaetze: Orte im Vergleich; der Platz bestimmt die Farbe, leere sind null */
-const wahlen = { metrik: "temp_max", von: "", bis: "", plaetze: [null, null, null, null], reiter: "ueberblick" };
+const wahlen = { metrik: "temp_max", von: "", bis: "", plaetze: [], reiter: "ueberblick" };
 try { Object.assign(wahlen, JSON.parse(localStorage.getItem(MERKER)) ?? {}); } catch (e) { /* neu beginnen */ }
 function merke(aenderung) {
   Object.assign(wahlen, aenderung);
@@ -54,9 +54,8 @@ function uebernehmen(neue, eintrag) {
   db?.schliesse();
   db = neue;
   datei = { name: eintrag.name, geladen: eintrag.geladen };
-  const plaetze = wahlen.plaetze.map(id => db.orte.some(o => o.id === id) ? id : null);
-  if (plaetze.every(p => p === null)) db.orte.slice(0, 2).forEach((o, i) => { plaetze[i] = o.id; });
-  merke({ plaetze });
+  // Orte kommen nur von Hand dazu; geloeschte fallen weg
+  merke({ plaetze: FARBEN.map((_, k) => db.orte.some(o => o.id === wahlen.plaetze[k]) ? wahlen.plaetze[k] : null) });
 }
 
 export async function ladeDatei(auswahl) {
@@ -122,9 +121,9 @@ function vergleich(reiter) {
   const orte = wahlen.plaetze.map((id, k) => ({ ort: db.orte.find(o => o.id === id), farbe: FARBEN[k] }))
     .filter(p => p.ort).map(p => ({ ...p, name: p.ort.titel }));
   const feld = el("details", { className: "wahlliste", open: vergleich.offen ?? !orte.length },
-    el("summary", {}, `Orte wählen (${orte.length} von höchstens 4)`), ...db.orte.map(o => {
+    el("summary", {}, `Orte wählen (${orte.length} von höchstens ${HOECHSTENS})`), ...db.orte.map(o => {
       const an = wahlen.plaetze.includes(o.id);
-      const haken = el("input", { type: "checkbox", checked: an, disabled: !an && orte.length === 4 });
+      const haken = el("input", { type: "checkbox", checked: an, disabled: !an && orte.length === HOECHSTENS });
       haken.onchange = () => {
         const plaetze = wahlen.plaetze.slice();
         plaetze[plaetze.indexOf(an ? o.id : null)] = an ? null : o.id;

@@ -12,6 +12,8 @@ const jetzt = new Date();
 const s = { je: "jahr", jahr: null, ref: [1991, 2020], a: null, b: null, rekordJe: "tag", hoechste: true,
   serie: "Hitzewelle (Max. ≥ 30 °C)", kenntag: "Heiße Tage (Max. ≥ 30 °C)",
   tag: jetzt.getDate(), monat: jetzt.getMonth() + 1, tagOrt: null,
+  extrem: "Hitze (Höchsttemperatur ab)", grenzen: {}, frueher: null, heute: null,
+  ereignis: "Letzter Frost im Frühjahr",
   temp: [22, 28], regen: 1, sonne: 5, x: "sunshine", y: "temp_max", punktJe: "tag", zeit: "Ganzes Jahr" };
 
 const h2 = text => el("h2", {}, text);
@@ -35,8 +37,9 @@ function raster(reihen) {
   }) };
 }
 
-/** Zeitreihen mehrerer Orte mit Legende; dazu: weitere Linien ohne Eintrag in der Legende */
-function zeitchart(titel, orte, reihen, je, einheit, trends = []) {
+/** Zeitreihen mehrerer Orte mit Legende. trends: gestrichelte Linien dazu; grenze: gestrichelte Hilfslinie;
+    werttext: Schreibweise der Werte, wenn es keine Zahlen mit Einheit sind */
+function zeitchart(titel, orte, reihen, je, einheit, trends = [], { grenze = null, werttext = null } = {}) {
   const { stellen, werte } = raster(reihen);
   const mitTrend = trends.map((t, k) => t && { farbe: orte[k].farbe, strich: true,
     werte: raster([{ von: stellen[0], werte: [NaN] }, { von: reihen[k].von, werte: t.linie },
@@ -48,11 +51,13 @@ function zeitchart(titel, orte, reihen, je, einheit, trends = []) {
       return n;
     }));
     return { titel: zeittext(stellen[hier] ?? stellen[stellen.length - 1], je),
-      werte: werte.map(w => mitEinheit(w[hier], einheit)) };
+      werte: werte.map(w => werttext
+      ? Number.isNaN(w[hier] ?? NaN) ? "–" : werttext(w[hier]) : mitEinheit(w[hier], einheit)) };
   });
   const x = je === "monat" ? stellen.map(m => R.tagVon(Math.floor(m / 12), m % 12 + 1, 1)) : stellen;
-  const c = new Linien(titel, x, [...werte.map((w, k) => ({ werte: w, farbe: orte[k].farbe })), ...mitTrend],
-    je === "jahr" ? "jahr" : "tag", l.zeige);
+  const c = new Linien(titel, x, [...werte.map((w, k) => ({ werte: w, farbe: orte[k].farbe })), ...mitTrend,
+    ...grenze === null ? [] : [{ werte: stellen.map(() => grenze), farbe: "--text-leise", strich: true }]],
+  je === "jahr" ? "jahr" : "tag", l.zeige, null, werttext);
   return [l.element, c.flaeche];
 }
 
@@ -235,6 +240,101 @@ function kenntage(k) {
       : [hinweis("Die dafür nötige Messgröße ist hier nicht verfügbar.")]];
 }
 
+/** Orte, die eine Messgroesse haben, und ein Hinweis auf die uebrigen */
+function mitSpalte(alle, spalte) {
+  const hat = o => o.r.werte[spalte] && R.hatWerte(o.r.werte[spalte]), ohne = alle.filter(o => !hat(o));
+  return [alle.filter(hat), ohne.length
+    ? [hinweis(`${METRIKEN[spalte].name} ist nicht verfügbar für: ${ohne.map(o => o.name).join(", ")}`)] : []];
+}
+
+const oft = f => !f.treffer ? "nie" : f.treffer === f.jahre ? "jedes Jahr"
+  : f.jahre / f.treffer < 1.5 ? "in den meisten Jahren" : `etwa alle ${zahl(f.jahre / f.treffer, 0)} Jahre`;
+
+function extreme(k) {
+  const [spalte, ab, vorgabe, schritt] = R.EXTREME[s.extrem], einheit = METRIKEN[spalte].einheit;
+  const grenze = s.grenzen[spalte] ?? vorgabe;
+  const [a, b] = { temp_max: [15, 50], temp_min: [-40, 10], precipitation: [5, 200], gust_max: [40, 200] }[spalte];
+  const [mit, ohne] = mitSpalte(k.alle, spalte);
+  const aus = [h2("Wie oft früher, wie oft heute?"), filter(
+    wahl("Ereignis", Object.keys(R.EXTREME), s.extrem, w => stelle(k, "extrem", w)),
+    wahl("Grenzwert", spanne(a, b, schritt).map(g => [g, `${g} ${einheit}`]), grenze,
+      w => stelle(k, "grenzen", { ...s.grenzen, [spalte]: Number(w) }))), ...ohne];
+  const tage = mit.map(o => R.extremtage(o.r, spalte, grenze, ab));
+  const voll = tage.map(t => t.werte.map((w, i) => Number.isNaN(w) ? null : t.von + i).filter(j => j !== null))
+    .filter(j => j.length);
+  const y0 = Math.min(...voll.map(j => j[0])), y1 = Math.max(...voll.map(j => j[j.length - 1]));
+  if (!voll.length || y1 - y0 + 1 < 2 * R.REFERENZJAHRE) return [...aus, hinweis(`Dafür sind mindestens `
+    + `${2 * R.REFERENZJAHRE} vollständige Jahre nötig.`)];
+  // Voreinstellung: Anfang und Ende der Zeit, fuer die alle Orte Daten haben, je hoechstens 30 Jahre
+  let s0 = Math.max(...voll.map(j => j[0])), s1 = Math.min(...voll.map(j => j[j.length - 1]));
+  if (s1 - s0 + 1 < 2 * R.REFERENZJAHRE) [s0, s1] = [y0, y1];
+  const n = Math.min(30, Math.floor((s1 - s0 + 1) / 2)), jahre = spanne(y0, y1);
+  const gilt = (p, sonst) => p && p[0] >= y0 && p[1] <= y1 ? p : sonst;
+  const zeiten = [["Früher", "frueher", gilt(s.frueher, [s0, s0 + n - 1])], ["Heute", "heute", gilt(s.heute, [s1 - n + 1, s1])]];
+  aus.push(filter(...zeiten.flatMap(([name, feld, [von, bis]]) => [
+    wahl(`${name} von`, jahre, von, w => stelle(k, feld, [Number(w), Math.max(Number(w), bis)])),
+    wahl(`${name} bis`, jahre, bis, w => stelle(k, feld, [Math.min(von, Number(w)), Number(w)]))])));
+  const [frueher, heute] = zeiten.map(z => tage.map(t => R.haeufigkeit(t, z[2])));
+  aus.push(tabelle(mit.map(o => o.name), [
+    ...zeiten.flatMap(([name, , [von, bis]], i) => {
+      const f = i ? heute : frueher;
+      return [[`${name} ${von}–${bis}`, ...f.map(x => x ? el("span", {}, oft(x), el("small", {},
+        `in ${x.treffer} von ${x.jahre} Jahren`)) : "zu wenige Jahre")],
+      ["Tage pro Jahr", ...f.map(x => x ? zahl(x.proJahr) : "–")]];
+    }),
+    ["Änderung (Tage pro Jahr)", ...frueher.map((f, i) => f && heute[i] ? mitVorzeichen(heute[i].proJahr - f.proJahr) : "–")]]),
+  h2(`${ab ? "Höchster" : "Niedrigster"} Tageswert jedes Jahres`),
+  ...zeitchart("Extremwert je Jahr", mit, mit.map(o => R.jahresextrem(o.r, spalte, ab)), "jahr", einheit, [], { grenze }),
+  fussnote("Gestrichelt: Grenzwert. Nur vollständige Kalenderjahre. Seltene Ereignisse schwanken stark durch Zufall; "
+    + "wenige Treffer belegen noch keinen Wandel. Open-Meteo glättet örtliche Extreme und nutzt ab 2017 ein feineres "
+    + "Modell. Das kann Änderungen vortäuschen. Verlässlicher sind DWD-Stationen."));
+  return aus;
+}
+
+function jahreszeiten(k) {
+  const dauer = s.ereignis === "Frostfreie Zeit";
+  const [mit, ohne] = mitSpalte(k.alle, s.ereignis === "Erster Sommertag" ? "temp_max" : "temp_min");
+  const aus = [h2("Jahreszeiten im Wandel"), wahl("Was?", R.EREIGNISSE, s.ereignis, w => stelle(k, "ereignis", w)), ...ohne];
+  if (!mit.length) return aus;
+  const start = R.tagVon(2001, 1, 1), halbjahr = R.tagVon(2001, 7, 1) - start, sued = o => o.ort.latitude < 0;
+  const reihen = mit.map(o => {
+    const e = R.saisonereignis(o.r, s.ereignis, sued(o));
+    return dauer || !sued(o) ? e : { ...e, werte: e.werte.map(w => w + halbjahr) };
+  });
+  const text = w => {
+    if (dauer) return `${zahl(w, 0)} Tage`;
+    const d = R.alsDatum(start + Math.round(w));
+    return `${d.getUTCDate()}. ${MONATE[d.getUTCMonth()]}`;
+  };
+  const trends = reihen.map(R.trend);
+  if (reihen.some(r => R.hatWerte(r.werte))) aus.push(...zeitchart(s.ereignis, mit, reihen, "jahr", "Tage", trends,
+    dauer ? {} : { werttext: text }));
+  const spalten = reihen.map((r, i) => {
+    const liste = r.werte.map((wert, j) => ({ wert, jahr: r.von + j })).filter(z => !Number.isNaN(z.wert)), t = trends[i];
+    const zelle = (wert, klein) => el("span", {}, text(wert), el("small", {}, klein));
+    const teil = l => zelle(R.mittel(l.map(z => z.wert)), `${l[0].jahr}–${l[l.length - 1].jahr}`);
+    const extrem = gut => {
+      const z = liste.reduce((x, y) => gut(y.wert, x.wert) ? y : x);
+      return zelle(z.wert, String(z.jahr));
+    };
+    const mitte = Math.floor(liste.length / 2);
+    const schritt = t && zahl(Math.abs(t.jeJahrzehnt)), wort = t && (t.jeJahrzehnt > 0
+      ? dauer ? "länger" : "später" : dauer ? "kürzer" : "früher");
+    return [`${liste.length} von ${r.bekannt.filter(Boolean).length}`,
+      ...liste.length ? [text(R.mittel(liste.map(z => z.wert))), extrem((x, y) => x < y), extrem((x, y) => x > y)] : ["–", "–", "–"],
+      ...t ? [teil(liste.slice(0, mitte)), teil(liste.slice(mitte)),
+        schritt === "0,0" ? "0,0 Tage" : `${schritt} Tage ${wort}`, t.p < 0.05 ? "ja" : "nein"] : ["–", "–", "–", "–"]];
+  });
+  aus.push(tabelle(mit.map(o => o.name), ["Jahre mit Ereignis", "Durchschnitt", dauer ? "Kürzeste" : "Frühestes Datum",
+    dauer ? "Längste" : "Spätestes Datum", "Erste Hälfte", "Zweite Hälfte", "Trend je Jahrzehnt", "Signifikant (p < 0,05)"]
+    .map((name, i) => [name, ...spalten.map(z => z[i])])),
+  fussnote("Gestrichelt: linearer Trend. Frost: Tiefsttemperatur unter 0 °C. Sommertag: Höchsttemperatur ab 25 °C. "
+    + "Jahre ohne das Ereignis oder mit zu wenigen Messwerten fehlen. Wo Frost oft ausbleibt, sagt der Trend deshalb "
+    + "wenig aus. Open-Meteo nutzt ab 2017 ein feineres Modell, das kann Trends verfälschen."
+    + (mit.some(sued) ? " Auf der Südhalbkugel läuft das Jahr hier von Juli bis Juni." : "")));
+  return aus;
+}
+
 function dieserTag(k) {
   const { orte, alle, m } = k, letzter = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][s.monat - 1];
   const tag = Math.min(s.tag, letzter);
@@ -339,6 +439,7 @@ export const ANSICHTEN = {
   ueberblick: ["Überblick", ueberblick, true], einordnung: ["Einordnung", einordnung, true, true],
   verlauf: ["Verlauf", verlauf, true], jahresgang: ["Jahresgang", jahresgang, true], trend: ["Trend", trend, true],
   perioden: ["Perioden", perioden, true, true], rekorde: ["Rekorde", rekorde, true],
-  kenntage: ["Kenntage", kenntage, false], tag: ["Dieser Tag", dieserTag, true],
+  kenntage: ["Kenntage", kenntage, false],
+  extreme: ["Extreme", extreme, false], jahreszeiten: ["Jahreszeiten", jahreszeiten, false], tag: ["Dieser Tag", dieserTag, true],
   reise: ["Reisezeit", reisezeit, false], zusammenhang: ["Zusammenhänge", zusammenhaenge, false, true],
 };

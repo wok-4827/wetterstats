@@ -27,6 +27,15 @@ export const SERIEN = {
   "Trockenphase (Niederschlag < 1 mm)": ["precipitation", w => w < 1],
   "Regenphase (Niederschlag ≥ 1 mm)": ["precipitation", w => w >= 1],
 };
+/** Name: [Spalte, ab (sonst bis) zum Grenzwert, voreingestellter Grenzwert, Schrittweite] */
+export const EXTREME = {
+  "Hitze (Höchsttemperatur ab)": ["temp_max", true, 35, 1],
+  "Kälte (Tiefsttemperatur bis)": ["temp_min", false, -10, 1],
+  "Starkregen (Niederschlag ab)": ["precipitation", true, 30, 5],
+  "Sturm (Böen ab)": ["gust_max", true, 90, 5],
+};
+export const EREIGNISSE = ["Letzter Frost im Frühjahr", "Erster Frost im Herbst", "Frostfreie Zeit",
+  "Erster Sommertag"];
 export const JAHRESZEITEN = {
   "Ganzes Jahr": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "Frühling (Mär–Mai)": [3, 4, 5],
   "Sommer (Jun–Aug)": [6, 7, 8], "Herbst (Sep–Nov)": [9, 10, 11], "Winter (Dez–Feb)": [12, 1, 2],
@@ -186,6 +195,68 @@ export function kenntage(r) {
 export function kenntageJeJahr(r, name) {
   const [spalte, passt] = KENNTAGE[name];
   return verdichte(r, Array.from(r.werte[spalte], w => Number.isNaN(w) ? NaN : Number(passt(w))), "jahr", "sum");
+}
+
+/** Tage je vollstaendigem Jahr mit einem Wert ab (sonst bis) grenze, als Reihe */
+export const extremtage = (r, spalte, grenze, ab) => verdichte(r, Array.from(r.werte[spalte],
+  w => Number.isNaN(w) ? NaN : Number(ab ? w >= grenze : w <= grenze)), "jahr", "sum");
+
+/** Hoechster (sonst niedrigster) Tageswert je vollstaendigem Jahr, als Reihe */
+export function jahresextrem(r, spalte, hoechster) {
+  const w = r.werte[spalte], { von, werte } = verdichte(r, w, "jahr", "mean");
+  const beste = werte.map(() => NaN);
+  for (let i = 0; i < w.length; i++) {
+    const k = r.jahr[i] - von;
+    if (!Number.isNaN(w[i]) && !(hoechster ? beste[k] >= w[i] : beste[k] <= w[i])) beste[k] = w[i];
+  }
+  return { von, werte: beste.map((b, k) => Number.isNaN(werte[k]) ? NaN : b) };
+}
+
+/** Wie oft ein Ereignis in den Jahren a bis b vorkam; null bei zu wenigen vollstaendigen Jahren */
+export function haeufigkeit(reihe, [a, b]) {
+  const w = reihe.werte.filter((x, k) => !Number.isNaN(x) && reihe.von + k >= a && reihe.von + k <= b);
+  return w.length < REFERENZJAHRE ? null
+    : { jahre: w.length, treffer: w.filter(x => x > 0).length, proJahr: mittel(w) };
+}
+
+/** Datum eines Ereignisses je Jahr (NaN, wenn es ausblieb) und ob die Messwerte dafuer reichen */
+function saisontage(r, werte, sued, art) {
+  const erster = sued ? 7 : 1, jahrVon = i => r.jahr[i] - (r.monat[i] < erster);
+  const von = jahrVon(0), n = jahrVon(werte.length - 1) - von + 1;
+  const leer = () => new Array(n).fill(0), anzahl = leer(), dabei = leer(), tage = leer().fill(NaN);
+  for (let i = 0; i < werte.length; i++) {
+    const w = werte[i], spaet = (r.monat[i] - erster + 12) % 12 >= 6, k = jahrVon(i) - von;
+    if (Number.isNaN(w) || art !== "sommer" && spaet !== (art === "erster")) continue;
+    anzahl[k]++;
+    if ((art === "sommer" ? w >= 25 : w < 0) && (art === "letzter" || Number.isNaN(tage[k]))) {
+      tage[k] = r.von + i; dabei[k] = anzahl[k];
+    }
+  }
+  const bekannt = anzahl.map((a, k) => {
+    const beginn = tagVon(von + k, erster, 1), ende = tagVon(von + k + 1, erster, 1);
+    const mitte = sued ? tagVon(von + k + 1, 1, 1) : tagVon(von + k, 7, 1);
+    const soll = art === "sommer" ? ende - beginn : art === "letzter" ? mitte - beginn : ende - mitte;
+    // Im laufenden Jahr genuegt es fuer den Sommertag, dass die Tage bis dahin vorliegen
+    return a / soll >= ABDECKUNG || art === "sommer" && dabei[k] / (tage[k] - beginn + 1) >= ABDECKUNG;
+  });
+  return { von, tage: tage.map((t, k) => bekannt[k] ? t : NaN), bekannt };
+}
+
+/** Eines der EREIGNISSE je Jahr: {von, werte, bekannt}. werte: Tage seit dem 1. Januar (Suedhalbkugel:
+    1. Juli, das Jahr laeuft dort bis Juni) ohne Schalttag; bei der frostfreien Zeit ihre Laenge */
+export function saisonereignis(r, name, sued = false) {
+  if (name === "Frostfreie Zeit") {
+    const [a, b] = ["letzter", "erster"].map(art => saisontage(r, r.werte.temp_min, sued, art));
+    return { von: a.von, werte: a.tage.map((t, k) => b.tage[k] - t - 1), bekannt: a.bekannt.map((x, k) => x && b.bekannt[k]) };
+  }
+  const art = { "Letzter Frost im Frühjahr": "letzter", "Erster Frost im Herbst": "erster", "Erster Sommertag": "sommer" }[name];
+  const { von, tage, bekannt } = saisontage(r, r.werte[art === "sommer" ? "temp_max" : "temp_min"], sued, art);
+  return { von, bekannt, werte: tage.map(t => {
+    if (Number.isNaN(t)) return NaN;
+    const d = alsDatum(t), monat = d.getUTCMonth() + 1, tag = d.getUTCDate();
+    const stelle = jahrestag(monat, monat === 2 && tag === 29 ? 28 : tag);
+    return sued ? (stelle - jahrestag(7, 1) + 365) % 365 : stelle;
+  }) };
 }
 
 /** Laengste Folgen passender Tage: [{von, bis, tage}]; Messluecken beenden eine Folge. */

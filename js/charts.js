@@ -105,7 +105,7 @@ class Flaeche {
     const luft = (oben - unten) * 0.05 || Math.abs(oben) * 0.05 || 1;
     if (!mitNull || unten < 0) unten -= luft;
     if (!mitNull || oben > 0 || unten === 0) oben += luft;
-    const liste = marken(unten, oben);
+    const liste = marken(unten, oben).map(([w, text]) => [w, this.werttext ? this.werttext(w) : text]);
     this.breite = this.b - LINKS - 12 - Math.max(...liste.map(m => z.measureText(m[1]).width), 20);
     this.hoehe = this.h - OBEN - UNTEN;
     this.y = w => OBEN + (oben - w) / (oben - unten) * this.hoehe;
@@ -157,11 +157,12 @@ class Flaeche {
 }
 
 /** x: aufsteigende Zahlen; reihen: [{werte, farbe, strich}] dazu; farbe ist eine CSS-Variable.
-    achse: tag, jahr, monate, verlauf; bereich: {tief, hoch} grau gefuellt */
+    achse: tag, jahr, monate, verlauf; bereich: {tief, hoch} grau gefuellt;
+    werttext: Beschriftung der Werteachse, sonst Zahlen */
 export class Linien extends Flaeche {
-  constructor(beschreibung, x, reihen, achse, ablesen, bereich = null) {
+  constructor(beschreibung, x, reihen, achse, ablesen, bereich = null, werttext = null) {
     super(beschreibung, ablesen);
-    Object.assign(this, { x, reihen, achse, bereich });
+    Object.assign(this, { x, reihen, achse, bereich, werttext });
     this.von = x[0]; this.bis = Math.max(x[x.length - 1], x[0] + 1);
   }
 

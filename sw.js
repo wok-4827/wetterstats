@@ -2,7 +2,7 @@
 // Offline-Betrieb: haelt die Seite auf dem Geraet bereit. Die Datenbank speichert js/daten.js.
 // Die naechsten beiden Zeilen setzt "python -m weather.webseite" im Projekt weather-app. Aendert sich
 // VERSION, ersetzt das iPhone beim naechsten Oeffnen alle Dateien gemeinsam.
-const VERSION = "5e601033cfbdc6ee";
+const VERSION = "0dbbbdbc293d552d";
 const DATEIEN = ["icon.png", "./", "js/ansichten.js", "js/app.js", "js/bausteine.js", "js/charts.js", "js/daten.js", "js/metriken.js", "js/rechnen.js", "js/zahlen.js", "sqljs/sql-wasm.js", "sqljs/sql-wasm.wasm", "style.css"];
 
 const SPEICHER = "wetterarchiv-" + VERSION;
