@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wetter">
+<meta name="format-detection" content="telephone=no">
+<title>Wetterarchiv</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="zurueck" type="button" hidden>‹ Orte</button>
+  <h1 id="titel">Wetterarchiv</h1>
+</header>
+<main id="inhalt"><p class="hinweis">Wird geöffnet …</p></main>
+<nav id="leiste" aria-label="Bereiche" hidden>
+  <a href="#orte">Orte</a>
+  <a href="#vergleich">Vergleich</a>
+  <a href="#info">Info</a>
+</nav>
+<script src="sqljs/sql-wasm.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
